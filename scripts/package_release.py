@@ -47,8 +47,11 @@ else:
         raise SystemExit('Windows 安装包缺少文件：' + ', '.join(missing))
     target = output / f'{variant.slug}-{version}-windows-x64.zip'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
-        for source in sorted(bundle.rglob('*')):
-            if source.is_file():
+        runtime = [*bundle.glob('*.dll'), bundle / 'zhenguojian.exe', bundle / 'native_assets.json',
+                   bundle / 'data/icudtl.dat', bundle / 'data/app.so',
+                   *(bundle / 'data/flutter_assets').rglob('*')]
+        for source in sorted(runtime):
+            if source.is_file() and not source.is_symlink():
                 relative = source.relative_to(bundle).as_posix()
                 if relative == 'zhenguojian.exe':
                     relative = variant.slug + '.exe'

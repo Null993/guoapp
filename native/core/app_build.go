@@ -4,8 +4,8 @@ import "errors"
 
 var buildAllSources = "false"
 
-const nativeAppVersion = "0.2.87"
-const nativeAppBuild = 94
+const nativeAppVersion = "0.2.89"
+const nativeAppBuild = 96
 
 var errNativeBuildSource = errors.New("当前版本不包含此站源")
 

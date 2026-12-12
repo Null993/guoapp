@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app_layout.dart';
+import 'app_update_screen.dart';
 import 'app_routes.dart';
 import 'app_bottom_navigation.dart';
 import 'core_bridge.dart';
@@ -43,6 +45,52 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with RouteAware {
+  late final _reminder = UpdateReminder(widget.store);
+  Timer? _updateTimer;
+  AppLifecycleListener? _lifecycle;
+
+  void _scheduleUpdate() {
+    if (_lifecycle == null) return;
+    _updateTimer?.cancel();
+    _updateTimer = Timer(const Duration(seconds: 4), _checkUpdate);
+  }
+
+  bool get _canRemind =>
+      mounted &&
+      _routeVisible &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+      ModalRoute.of(context)?.isCurrent == true &&
+      !widget.store.locked &&
+      widget.store.profile.admin;
+
+  Future<void> _checkUpdate() async {
+    final version = await _reminder.check(
+      widget.repository,
+      visible: () => _canRemind,
+    );
+    if (!mounted || version == null || !_canRemind) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('发现新版本 $version'),
+        duration: const Duration(seconds: 10),
+        action: SnackBarAction(
+          label: '查看更新',
+          onPressed: () {
+            if (!_canRemind) return;
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => AppUpdateScreen(
+                  repository: widget.repository,
+                  store: widget.store,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   static const _recommendationCategory = 'app:recommendations';
   final _search = TextEditingController();
   final _scroll = ScrollController();
@@ -103,6 +151,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   @override
   void didPopNext() {
     _routeVisible = true;
+    _scheduleUpdate();
     _routeResumeTimer?.cancel();
     _routeResumeTimer = Timer(const Duration(milliseconds: 320), () {
       if (!mounted || !_routeVisible) return;
@@ -469,6 +518,10 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
   @override
   void initState() {
     super.initState();
+    if (Platform.isAndroid || Platform.isWindows) {
+      _lifecycle = AppLifecycleListener(onResume: _scheduleUpdate);
+      _scheduleUpdate();
+    }
     _scroll.addListener(_onCatalogScroll);
     _source = SourceSite.byId(widget.store.source);
     _allSources = widget.store.catalogView.allSources;
@@ -492,6 +545,8 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
 
   @override
   void dispose() {
+    _updateTimer?.cancel();
+    _lifecycle?.dispose();
     appRouteObserver.unsubscribe(this);
     _routeResumeTimer?.cancel();
     _updater.removeListener(_updateChanged);

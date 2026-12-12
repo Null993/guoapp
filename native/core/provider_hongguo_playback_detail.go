@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -59,6 +60,55 @@ func (d *Downloader) hongguoWebDetail(ctx context.Context, id string) (hongguoDe
 	return entry, err
 }
 
+func (d *Downloader) hongguoWebPlaybackDetail(ctx context.Context, id string) (hongguoDetailEntry, error) {
+	entry, err := d.hongguoWebDetail(ctx, id)
+	if err != nil || len(entry.Chapters) != 0 {
+		return entry, err
+	}
+	entry, err = d.hongguoDirectoryDetail(ctx, id, entry.Drama)
+	if err == nil {
+		client := d.hongguoClient()
+		client.mu.Lock()
+		entry.ExpiresAt = time.Now().Add(5 * time.Minute)
+		client.webDetails[id] = entry
+		client.mu.Unlock()
+	}
+	return entry, err
+}
+
+func (d *Downloader) hongguoDirectoryDetail(ctx context.Context, id string, drama Drama) (hongguoDetailEntry, error) {
+	result, err := d.hongguoAppRequest(ctx, http.MethodGet, "/reading/bookapi/directory/all_items/v/", url.Values{"book_id": {id}}, nil)
+	if err != nil {
+		return hongguoDetailEntry{}, fmt.Errorf("红果分集目录请求失败: %w", err)
+	}
+	data := nestedMap(result, "data")
+	if book := mapString(data, "book_id"); book != "" && book != id {
+		return hongguoDetailEntry{}, errors.New("红果目录与请求剧集不符")
+	}
+	rows := anyList(data["item_data_list"])
+	if len(rows) == 0 || len(rows) < nativeNormalize(drama).Episodes {
+		return hongguoDetailEntry{}, errors.New("红果目录未返回完整分集")
+	}
+	ids := make([]any, len(rows))
+	for i, value := range rows {
+		row, _ := value.(map[string]any)
+		if book := mapString(row, "book_id", "series_id"); book != "" && book != id {
+			return hongguoDetailEntry{}, errors.New("红果目录包含其他作品的分集")
+		}
+		ids[i] = mapString(row, "item_id")
+	}
+	chapters := hongguoChapters(id, ids)
+	if len(chapters) == 0 {
+		return hongguoDetailEntry{}, errors.New("红果目录分集 ID 无效或重复")
+	}
+	count := strconv.Itoa(len(chapters))
+	if drama.Remark == fmt.Sprintf("共%v集", drama.TotalEpisode) {
+		drama.Remark = "共" + count + "集"
+	}
+	drama.TotalEpisode, drama.EpisodeCount = count, count
+	return hongguoDetailEntry{Drama: drama, Chapters: chapters, countConfirmed: true}, nil
+}
+
 func parseHongguoWebDetail(body, id string) (hongguoDetailEntry, error) {
 	row := nestedMap(routerLoaderMap(parseRouterData(body), "detail_page", "detail_"), "seriesDetail")
 	drama, err := parseHongguoSortDetail(body, id)
@@ -71,16 +121,25 @@ func parseHongguoWebDetail(body, id string) (hongguoDetailEntry, error) {
 			entry.countConfirmed = true
 		}
 	}
-	seen := map[string]bool{}
-	for i, value := range anyList(row["vid_list"]) {
+	entry.Chapters = hongguoChapters(id, anyList(row["vid_list"]))
+	return entry, nil
+}
+
+func hongguoChapters(id string, ids []any) []Chapter {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(ids))
+	chapters := make([]Chapter, len(ids))
+	for i, value := range ids {
 		vid := strings.TrimSpace(fmt.Sprint(value))
-		if !hongguoNumericID.MatchString(vid) || seen[vid] {
-			return hongguoDetailEntry{}, errors.New("红果网页分集 ID 无效或重复")
+		if !hongguoNumericID.MatchString(vid) || vid == "0" || seen[vid] {
+			return nil
 		}
 		seen[vid] = true
-		entry.Chapters = append(entry.Chapters, Chapter{ID: providerChapterID(sourceHongguo, id, vid), Source: sourceHongguo, Title: fmt.Sprintf("第%d集", i+1), CurrentEpisode: rawEpisode(i + 1), VideoURL: "hongguo-cenc://" + vid})
+		chapters[i] = Chapter{ID: providerChapterID(sourceHongguo, id, vid), Source: sourceHongguo, Title: fmt.Sprintf("第%d集", i+1), CurrentEpisode: rawEpisode(i + 1), VideoURL: "hongguo-cenc://" + vid}
 	}
-	return entry, nil
+	return chapters
 }
 
 func (d *Downloader) hongguoPlaybackDetail(ctx context.Context, id string) (hongguoDetailEntry, error) {
@@ -133,7 +192,7 @@ func (d *Downloader) raceHongguoDetails(ctx context.Context, id string) (hongguo
 			var entry hongguoDetailEntry
 			var err error
 			if web {
-				entry, err = d.hongguoWebDetail(work, id)
+				entry, err = d.hongguoWebPlaybackDetail(work, id)
 			} else {
 				app, stop := context.WithTimeout(work, 12*time.Second)
 				defer stop()

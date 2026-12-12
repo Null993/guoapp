@@ -191,7 +191,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _profileEpoch = widget.handoff?.profileEpoch ?? widget.store.profileEpoch;
     final preferences = widget.store.playbackPreferences;
     _speed = preferences.speed;
-    _requestedQuality = preferences.quality;
+    _requestedQuality = preferences.qualityFor(widget.detail.drama.source);
     _fitType = preferences.fitType;
     _autoAdvance = true;
     _danmakuEnabled = preferences.danmaku;
@@ -1305,7 +1305,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       autoAdvance: true,
       preload: true,
     );
-    await widget.store.setPlaybackPreferences(nextPreferences);
+    final saved = widget.store.playbackPreferences;
+    await widget.store.setPlaybackPreferences(
+      nextPreferences
+          .copyWith(
+            quality: saved.quality,
+            sourceQualities: saved.sourceQualities,
+          )
+          .rememberQuality(widget.detail.drama.source, nextPreferences.quality),
+    );
     if (!mounted || _closed || widget.store.profileEpoch != _profileEpoch)
       return;
     final qualityChanged = nextPreferences.quality != _requestedQuality;

@@ -224,7 +224,7 @@ extension LanPlayback on LanController {
       plan ??= await repository.prepareHandoff(
         detail.drama,
         detail.episodes[index],
-        quality: store.playbackPreferences.quality,
+        quality: store.playbackPreferences.qualityFor(detail.drama.source),
       );
       if (plan == null || plan.url.isEmpty) throw StateError('接收端未能取得播放资源');
       if (pending.cancelled ||

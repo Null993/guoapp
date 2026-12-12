@@ -418,8 +418,12 @@ func (e *nativeEngine) fetchAppUpdate(ctx context.Context, job string, state nat
 }
 
 func (e *nativeEngine) nativeAppUpdate(ctx context.Context, command string, input nativeUpdateInput) (nativeUpdateState, error) {
-	if command == "check" {
+	if command == "check" || command == "autoCheck" {
 		e.updateMu.Lock()
+		if command == "autoCheck" && (e.update.cancel != nil || e.update.Status == "ready") {
+			defer e.updateMu.Unlock()
+			return e.update, nil
+		}
 		busy := e.update.cancel != nil
 		e.updateMu.Unlock()
 		if busy {
@@ -431,6 +435,9 @@ func (e *nativeEngine) nativeAppUpdate(ctx context.Context, command string, inpu
 		}
 		e.updateMu.Lock()
 		defer e.updateMu.Unlock()
+		if command == "autoCheck" && (e.update.cancel != nil || e.update.Status == "ready") {
+			return e.update, nil
+		}
 		if e.update.cancel != nil {
 			return e.update, errors.New("安装包正在下载")
 		}

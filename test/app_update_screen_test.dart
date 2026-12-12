@@ -1,4 +1,5 @@
 import 'package:duanju_app/app_update_screen.dart';
+import 'package:duanju_app/playback_preferences.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +31,68 @@ class UpdateFixture extends FixtureRepository {
 }
 
 void main() {
+  test(
+    'automatic check respects visibility, opt-out and persisted daily limit',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = testStore(await SharedPreferences.getInstance());
+      addTearDown(store.dispose);
+      final repository = UpdateFixture();
+      final reminder = UpdateReminder(store);
+      expect(await reminder.check(repository, visible: () => false), isNull);
+      await reminder.setEnabled(false);
+      expect(
+        await UpdateReminder(store).check(repository, visible: () => true),
+        isNull,
+      );
+      expect(repository.commands, isEmpty);
+      await reminder.setEnabled(true);
+      expect(
+        await reminder.check(repository, visible: () => true),
+        '0.2.86+93',
+      );
+      expect(
+        await UpdateReminder(store).check(repository, visible: () => true),
+        isNull,
+      );
+      expect(repository.commands, ['autoCheck']);
+    },
+  );
+
+  test('failed automatic check stays quiet and backs off', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = testStore(await SharedPreferences.getInstance());
+    addTearDown(store.dispose);
+    final repository = UpdateFixture()..failUpdate = true;
+    final reminder = UpdateReminder(store);
+    for (var i = 0; i < 2; i++) {
+      expect(await reminder.check(repository, visible: () => true), isNull);
+    }
+    expect(repository.commands, ['autoCheck']);
+  });
+
+  test(
+    'source quality survives restart, including automatic and legacy fallback',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = testStore(prefs);
+      final old = PlaybackPreferences.fromJson({'quality': 720});
+      await store.setPlaybackPreferences(
+        old
+            .rememberQuality('hongguo', 1080)
+            .rememberQuality('huangdou', 0)
+            .copyWith(speed: 1.5),
+      );
+      store.dispose();
+      final reopened = testStore(prefs);
+      addTearDown(reopened.dispose);
+      final saved = reopened.playbackPreferences;
+      expect(saved.qualityFor('hongguo'), 1080);
+      expect(saved.qualityFor('huangdou'), 0);
+      expect(saved.qualityFor('yeguo'), 720);
+    },
+  );
   testWidgets(
     'check, download and cancel installation without exiting the app',
     (tester) async {

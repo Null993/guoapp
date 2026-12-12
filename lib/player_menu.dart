@@ -250,6 +250,7 @@ class _PlayerMenuState extends State<PlayerMenu> {
         ],
         if (all || widget.section == PlayerMenuSection.quality) ...[
           const Text('清晰度'),
+          Text('按站源记住选择，切集或重启后继续使用。', style: helperStyle),
           const SizedBox(height: 8),
           Text(
             widget.local

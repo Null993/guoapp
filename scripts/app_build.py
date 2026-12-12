@@ -1,5 +1,23 @@
 import base64
+import json
+from contextlib import contextmanager
 from dataclasses import dataclass
+
+
+@contextmanager
+def registrant_package(root):
+    path = root / '.dart_tool' / 'package_config.json'
+    original = path.read_bytes()
+    config = json.loads(original)
+    packages = config['packages']
+    app = next(item for item in packages if item['name'] == 'duanju_app')
+    packages.append({'name': 'app_plugin_registry', 'rootUri': 'flutter_build/',
+                     'packageUri': './', 'languageVersion': app['languageVersion']})
+    try:
+        path.write_text(json.dumps(config), encoding='utf-8')
+        yield
+    finally:
+        path.write_bytes(original)
 
 
 @dataclass(frozen=True)

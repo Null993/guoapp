@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -10,7 +11,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from app_build import BuildVariant
+from app_build import BuildVariant, registrant_package
 from configure_ios_branding import configure
 
 
@@ -19,6 +20,19 @@ def dart_defines(*values):
 
 
 class AppBuildTests(unittest.TestCase):
+    def test_registrant_package_restores_config_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / '.dart_tool/package_config.json'
+            config.parent.mkdir()
+            original = b'{"packages":[{"name":"duanju_app","languageVersion":"3.12"}]}'
+            config.write_bytes(original)
+            with self.assertRaises(RuntimeError), registrant_package(root):
+                package = json.loads(config.read_bytes())['packages'][-1]
+                self.assertEqual(package['rootUri'], 'flutter_build/')
+                raise RuntimeError()
+            self.assertEqual(config.read_bytes(), original)
+
     def test_omitted_or_false_flag_keeps_hongguo_only(self):
         for encoded in ['', dart_defines('ALL_SOURCES=false'), dart_defines('OTHER=true')]:
             variant = BuildVariant.from_dart_defines(encoded)
@@ -78,6 +92,7 @@ class AppBuildTests(unittest.TestCase):
                             mock.patch.dict(os.environ, {'PATH': '/tools'}, clear=True), \
                             mock.patch('platform.system', return_value='Windows'), \
                             mock.patch('shutil.which', return_value='/tools/flutter'), \
+                            mock.patch('app_build.registrant_package'), \
                             mock.patch('subprocess.run') as run:
                         runpy.run_path(str(script), run_name='__main__')
                     calls = [call.args[0] for call in run.call_args_list]

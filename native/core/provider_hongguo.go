@@ -138,7 +138,7 @@ func (d *Downloader) fetchHongguoChapters(ctx context.Context, sourceID string) 
 }
 
 func (d *Downloader) fetchHongguoWebChapters(ctx context.Context, sourceID string) (string, []Chapter, error) {
-	entry, err := d.hongguoWebDetail(ctx, sourceID)
+	entry, err := d.hongguoWebPlaybackDetail(ctx, sourceID)
 	if err != nil {
 		return "", nil, err
 	}

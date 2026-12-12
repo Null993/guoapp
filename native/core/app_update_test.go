@@ -16,6 +16,19 @@ import (
 	"testing"
 )
 
+func TestAutoCheckPreservesActiveAndReadyDownloads(t *testing.T) {
+	for _, state := range []nativeUpdateState{
+		{Status: "downloading", cancel: func() {}, Received: 1024},
+		{Status: "ready", Path: "package.zip"},
+	} {
+		engine := &nativeEngine{update: state}
+		got, err := engine.nativeAppUpdate(context.Background(), "autoCheck", nativeUpdateInput{})
+		if err != nil || got.Status != state.Status || got.Path != state.Path || got.Received != state.Received {
+			t.Fatalf("unexpected update state: %+v, %v", got, err)
+		}
+	}
+}
+
 func updateFixtureRelease(tag, slug, platform string) appRelease {
 	v, _ := parseAppReleaseVersion(tag)
 	name := slug + "-" + appVersionText(v) + "-" + platform

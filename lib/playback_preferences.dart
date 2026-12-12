@@ -27,6 +27,7 @@ class PlaybackPreferences {
   const PlaybackPreferences({
     this.speed = 1,
     this.quality = 0,
+    this.sourceQualities = const {},
     this.autoAdvance = true,
     this.danmaku = true,
     this.danmakuFilter = const DanmakuFilter(),
@@ -45,6 +46,13 @@ class PlaybackPreferences {
 
   final double speed;
   final int quality;
+  final Map<String, int> sourceQualities;
+
+  int qualityFor(String source) => sourceQualities[source] ?? quality;
+
+  PlaybackPreferences rememberQuality(String source, int selected) => copyWith(
+    sourceQualities: Map.unmodifiable({...sourceQualities, source: selected}),
+  );
   final bool autoAdvance;
   final bool danmaku;
   final DanmakuFilter danmakuFilter;
@@ -72,6 +80,7 @@ class PlaybackPreferences {
   PlaybackPreferences copyWith({
     double? speed,
     int? quality,
+    Map<String, int>? sourceQualities,
     bool? autoAdvance,
     bool? danmaku,
     DanmakuFilter? danmakuFilter,
@@ -89,6 +98,7 @@ class PlaybackPreferences {
   }) => PlaybackPreferences(
     speed: speed ?? this.speed,
     quality: quality ?? this.quality,
+    sourceQualities: sourceQualities ?? this.sourceQualities,
     autoAdvance: autoAdvance ?? this.autoAdvance,
     danmaku: danmaku ?? this.danmaku,
     danmakuFilter: danmakuFilter ?? this.danmakuFilter,
@@ -108,6 +118,7 @@ class PlaybackPreferences {
   Map<String, dynamic> toJson() => {
     'speed': speed,
     'quality': quality,
+    if (sourceQualities.isNotEmpty) 'sourceQualities': sourceQualities,
     'autoAdvance': autoAdvance,
     'danmaku': danmaku,
     'danmakuFilter': danmakuFilter.toJson(),
@@ -127,6 +138,20 @@ class PlaybackPreferences {
   factory PlaybackPreferences.fromJson(Map<String, dynamic> value) {
     final speed = (value['speed'] as num? ?? 1).toDouble();
     final quality = value['quality'] as int? ?? 0;
+    final qualities = <String, int>{};
+    if (value['sourceQualities'] case final Map saved) {
+      for (final entry in saved.entries) {
+        final key = entry.key;
+        final level = entry.value;
+        if (key is String &&
+            key.isNotEmpty &&
+            level is int &&
+            level >= 0 &&
+            level <= 4320) {
+          qualities[key] = level;
+        }
+      }
+    }
     final autoAdvance = value['autoAdvance'] as bool? ?? true;
     final danmaku = value['danmaku'] as bool? ?? true;
     final preload = value['preload'] as bool? ?? true;
@@ -157,6 +182,7 @@ class PlaybackPreferences {
     return PlaybackPreferences(
       speed: speed,
       quality: quality,
+      sourceQualities: Map.unmodifiable(qualities),
       autoAdvance: autoAdvance,
       danmaku: danmaku,
       danmakuFilter: DanmakuFilter.fromJson(value['danmakuFilter']),

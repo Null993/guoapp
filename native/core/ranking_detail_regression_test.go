@@ -19,6 +19,47 @@ func hongguoWebDetailFixture(id string, count int) string {
 	return "<script>window._ROUTER_DATA=" + string(data) + "</script>"
 }
 
+func TestHongguoDirectoryRecoversPlaceholderEpisodes(t *testing.T) {
+	for _, tc := range []struct {
+		name, rows string
+		valid      bool
+	}{
+		{"complete", `{"item_id":"900002"},{"item_id":900001}`, true},
+		{"truncated", `{"item_id":"900002"}`, false},
+		{"duplicate", `{"item_id":"900002"},{"item_id":"900002"}`, false},
+		{"mismatch", `{"item_id":"900002"},{"item_id":"900001","book_id":"700002"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			d := sourceFixtureDownloader(t, func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.URL.Path == "/detail" {
+					body := strings.Replace(hongguoWebDetailFixture("700001", 2), "800002", "placeholder", 1)
+					return sourceFixtureResponse(r, 200, body), nil
+				}
+				if r.URL.Path != "/reading/bookapi/directory/all_items/v/" || r.URL.Query().Get("book_id") != "700001" {
+					return nil, fmt.Errorf("unexpected directory request %s", r.URL.Path)
+				}
+				return sourceFixtureResponse(r, 200, `{"code":0,"data":{"item_data_list":[`+tc.rows+`]}}`), nil
+			})
+			entry, err := d.hongguoWebPlaybackDetail(context.Background(), "700001")
+			if !tc.valid {
+				if err == nil || len(entry.Chapters) != 0 {
+					t.Fatal("invalid directory published", entry, err)
+				}
+				return
+			}
+			if err != nil || len(entry.Chapters) != 2 || entry.Chapters[0].VideoURL != "hongguo-cenc://900002" || entry.Chapters[1].EpisodeString(2) != "2" {
+				t.Fatal(entry, err)
+			}
+			_, err = d.hongguoPlaybackDetail(context.Background(), "700001")
+			if err != nil || calls != 2 {
+				t.Fatal("recovered directory was not cached", calls, err)
+			}
+		})
+	}
+}
+
 func TestHongguoRankingPreviewIDsAreNotTotalCount(t *testing.T) {
 	board, _ := findRankingBoard("hongguo-hot")
 	rows := rankingRows(1)
